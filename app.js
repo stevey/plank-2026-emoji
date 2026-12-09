@@ -22,8 +22,46 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const img = (e, cls = '') => e.file
-  ? `<img class="${cls}" src="${esc(e.file)}" alt=":${esc(e.name)}:" data-name="${esc(e.name)}" data-added="${esc(e.added)}" decoding="async">`
+  ? `<img class="${cls}" src="${esc(e.file)}" alt=":${esc(e.name)}:" data-name="${esc(e.name)}" data-added="${esc(e.added)}"${e.by ? ` data-by="${esc(e.by)}"` : ''} decoding="async">`
   : '';
+const first = n => String(n).split(' ')[0];
+const pct = (a, b) => Math.round(a / b * 100);
+const fmtTime = iso => {
+  let h = Number(iso.slice(11, 13)); const m = iso.slice(14, 16);
+  const ap = h < 12 ? 'a.m.' : 'p.m.'; h = h % 12 || 12;
+  return `${h}:${m} ${ap}`;
+};
+const DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const weekday = iso => new Date(iso).getDay(); // fine for ET timestamps: day boundary only matters near midnight UTC-5
+const emo = name => `<span class="mono">:${esc(name)}:</span>`;
+
+// Hand-written titles for the people who made 2026. `pick` chooses which of their emoji to show.
+const MAKERS = {
+  'Joyce Yang':         { title: 'The Frog Whisperer', pick: e => /frog/.test(e.name),
+    note: (es) => `${es.filter(e => /frog/.test(e.name)).length} frogs, ${es.filter(e => e.pet === 'cat').length} cats, the birbs and the Nessies.` },
+  'Kurt Friars':        { title: 'Never Logs Off', pick: e => /flanders|10-4|claude|garfield|tadej/.test(e.name),
+    note: () => 'The Flanders world tour, every size of :10-4:, and uploads at hours no one should be awake.' },
+  'Jennifer Lamb':      { title: 'Rookie of the Year', pick: e => /kermit|swedish|statler|animal|muppet|miami|retro/.test(e.name),
+    note: (es, H) => `First emoji ever on ${fmtDate(H.firstUpload['Jennifer Lamb'] || es[0].added)}. Showed up with the entire Muppets cast.` },
+  'Steve Bissonnette':  { title: 'People & Pets Dept.', pick: e => !!e.pet || /^(sam|ian|gabby|neha)$/.test(e.name),
+    note: (es) => `The office dogs, the office cats, a few colleagues and every Slackbot face. GIFs: ${es.filter(e => e.animated).length}.` },
+  'Jason Koskie':       { title: 'Seasonal Hire', pick: e => /zombie|slackbot|frankenstein|bubble|ghost|mummy|vampire/.test(e.name),
+    note: (es) => { const [d, n] = topDay(es); return `${n} of his ${es.length} landed on ${fmtDate(d)}. Happy Halloween.`; } },
+  'Jose Oaxaca':        { title: 'Minister of Silly Walks', pick: e => e.animated,
+    note: (es) => `${pct(es.filter(e => e.animated).length, es.length)}% of his emoji move. Several of them are just walking.` },
+  'Christina Garofalo': { title: 'The Bookends', pick: () => true,
+    note: (es, H, S) => S.first.by === 'Christina Garofalo'
+      ? `Uploaded the first emoji of 2026, :${S.first.name}:${S.latest.by === 'Christina Garofalo' ? `, and the newest, :${S.latest.name}:` : ''}.`
+      : 'Quietly consistent, all year.' },
+  'Riley McMaster':     { title: 'Deadpan Department', pick: e => /same|hank|stapler|zero|shushing|purse|flipping|forty/.test(e.name),
+    note: () => 'Reaction faces for every meeting that could have been an email.' },
+  'Massimo Triassi':    { title: 'Chief Waiting Officer', pick: e => /wait|nooo|damn|sus|meltdown|dinkdonk/.test(e.name),
+    note: () => ':waitin:, :wewaiting:, :nooo:, :damn:. A complete emotional arc.' },
+};
+function topDay(es) {
+  const c = new Map(); for (const e of es) { const d = e.added.slice(0, 10); c.set(d, (c.get(d) || 0) + 1); }
+  return [...c].sort((a, b) => b[1] - a[1])[0];
+}
 const fmtDate = iso => {
   const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
   return `${MONTHS_LONG[m - 1]} ${d}`;
@@ -59,7 +97,34 @@ function stats(all) {
   const culture = Math.round(list.length / Math.sqrt(HEADCOUNT) * 10) / 10;
   const tierIdx = CULTURE_TIERS.reduce((t, x, i) => (culture >= x.min ? i : t), 0);
 
+  // People
+  const H = window.EMOJI_HISTORY || { byYear: {}, firstUpload: {} };
+  const byPerson = new Map();
+  for (const e of list) if (e.by) { if (!byPerson.has(e.by)) byPerson.set(e.by, []); byPerson.get(e.by).push(e); }
+  const people = [...byPerson].sort((a, b) => b[1].length - a[1].length);
+  const participation = pct(people.length, HEADCOUNT);
+  const monthMVP = byMonth.map(m => {
+    const c = new Map(); for (const e of m) if (e.by) c.set(e.by, (c.get(e.by) || 0) + 1);
+    const top = [...c].sort((a, b) => b[1] - a[1])[0];
+    return top ? { who: top[0], n: top[1], total: m.length, star: m.find(e => e.by === top[0]) } : null;
+  });
+
+  // Awards
+  const tod = e => e.added.slice(11, 19);
+  const byTime = [...list].sort((a, b) => tod(a).localeCompare(tod(b)));
+  const early = byTime[0], late = byTime[byTime.length - 1];
+  const binge = people.map(([who, es]) => { const [d, n] = topDay(es); return { who, d, n, es: es.filter(e => e.added.startsWith(d)) }; })
+    .sort((a, b) => b.n - a.n)[0];
+  const rookie = people.find(([who]) => (H.firstUpload[who] || '').startsWith('2026'));
+  const mover = people.filter(([, es]) => es.length >= 10)
+    .map(([who, es]) => ({ who, es, p: pct(es.filter(e => e.animated).length, es.length) })).sort((a, b) => b.p - a.p)[0];
+  const stills = people.filter(([, es]) => es.length >= 10 && !es.some(e => e.animated)).map(([who, es]) => ({ who, es }))[0];
+  const weekend = list.filter(e => [0, 6].includes(weekday(e.added)));
+  const catFan = people.map(([who, es]) => ({ who, es: es.filter(e => e.pet === 'cat') })).sort((a, b) => b.es.length - a.es.length)[0];
+  const prevBest = Object.entries(H.byYear).filter(([y]) => y !== '2026').sort((a, b) => b[1] - a[1])[0];
+
   return { all, list, byMonth, lastMonth, bigDay, bigDayList, squads, longest, animated, cats, dogs, culture, tierIdx,
+    H, people, participation, monthMVP, early, late, binge, rookie, mover, stills, weekend, catFan, prevBest,
     first: list[0], latest: list[list.length - 1], busiestMonth: byMonth.reduce((b, m, i) => (m.length > byMonth[b].length ? i : b), 0) };
 }
 
@@ -88,7 +153,7 @@ function buildSlides(S) {
       <p class="kicker rise">This year, Plank added</p>
       <p class="big rise d1"><span data-count="${S.list.length}">0</span></p>
       <p class="h rise d2">custom emoji</p>
-      <p class="sub rise d3">That's about ${Math.round(S.list.length / ((new Date(S.latest.added) - new Date('2026-01-01')) / 6048e5))} a week, every week.</p>
+      <p class="sub rise d3">That's about ${Math.round(S.list.length / ((new Date(S.latest.added) - new Date('2026-01-01')) / 6048e5))} a week, every week.${S.prevBest && S.list.length > S.prevBest[1] ? ` <b>A new record</b>: Plank has never added more in a single year.` : ''}</p>
     </div>` });
 
   slides.push({ cls: 'bg-first', html: `
@@ -119,9 +184,84 @@ function buildSlides(S) {
     <div class="stack">
       <p class="kicker rise">The biggest single day</p>
       <p class="h rise d1" style="margin-inline:auto">${fmtDate(S.bigDay)}</p>
-      <p class="sub rise d2" style="margin-inline:auto">${S.bigDayList.length} emoji dropped in one day. Someone had a mission.</p>
+      <p class="sub rise d2" style="margin-inline:auto">${S.bigDayList.length} emoji dropped in one day. ${(() => {
+        const c = new Map(); for (const e of S.bigDayList) if (e.by) c.set(e.by, (c.get(e.by) || 0) + 1);
+        const t = [...c].sort((a, b) => b[1] - a[1]);
+        return t.length > 1 ? `${esc(first(t[0][0]))} brought ${t[0][1]}, ${esc(first(t[1][0]))} brought ${t[1][1]}.` : t.length ? `All ${esc(first(t[0][0]))}.` : 'Someone had a mission.';
+      })()}</p>
       <div class="burst">${S.bigDayList.map((e, i) => img(e).replace('<img ', `<img style="animation-delay:${(1 + i * .08).toFixed(2)}s" `)).join('')}</div>
     </div>` });
+
+
+  // ---------- The makers (leaderboard) ----------
+  if (S.people.length) {
+    const [p1, p2, p3] = S.people;
+    const top2 = p1[1].length + (p2 ? p2[1].length : 0);
+    const avatar = ([who, es]) => { const m = MAKERS[who]; return img((m && es.find(m.pick)) || es[0], 'av'); };
+    slides.push({ cls: 'bg-makers', html: `
+    <div class="stack" style="width:100%">
+      <p class="kicker rise">The makers</p>
+      <p class="h rise d1">${S.people.length} Plankers made 2026</p>
+      <div class="podium">
+        ${[p2, p1, p3].filter(Boolean).map(p => { const place = S.people.indexOf(p) + 1; return `
+          <div class="step s${place} rise" style="animation-delay:${place === 1 ? 1.6 : place === 2 ? 1.1 : .7}s">
+            ${avatar(p)}
+            <b>${esc(first(p[0]))}</b>
+            <div class="block"><span data-count="${p[1].length}">0</span><small>#${place}</small></div>
+          </div>`; }).join('')}
+      </div>
+      <div class="board rise d5">${S.people.slice(3).map(([who, es]) => `<span>${esc(who)} <b>${es.length}</b></span>`).join('')}</div>
+      <p class="sub rise d5">${esc(first(p1[0]))} made ${pct(p1[1].length, S.list.length)}% of the year on their own.${p2 ? ` ${esc(first(p1[0]))} and ${esc(first(p2[0]))} together: ${pct(top2, S.list.length)}%.` : ''}</p>
+    </div>` });
+
+    // ---------- Signature moves (cards) ----------
+    const card = ([who, es], i) => {
+      const m = MAKERS[who] || { title: 'Contributor', pick: () => true, note: () => '' };
+      const row = [...es.filter(m.pick), ...es.filter(e => !m.pick(e))].slice(0, 7);
+      return `
+        <article class="maker rise" style="animation-delay:${.5 + i * .25}s">
+          <header><h3>${esc(who)}</h3><span class="count">${es.length}</span></header>
+          <p class="title">${esc(m.title)}</p>
+          <div class="row">${row.map(e => img(e)).join('')}</div>
+          <p class="note">${m.note(es, S.H, S).replace(/:([a-z0-9_+-]+):/g, (_, n) => emo(n))}</p>
+        </article>`;
+    };
+    const named = S.people.filter(([, es]) => es.length >= 5);
+    const cameos = S.people.filter(([, es]) => es.length < 5);
+    slides.push({ cls: 'bg-sig1', dur: 11000, html: `
+    <div class="stack" style="width:100%">
+      <p class="kicker rise">Signature moves</p>
+      <p class="h rise d1">The heavy hitters</p>
+      <div class="makers">${named.slice(0, 4).map(card).join('')}</div>
+    </div>` });
+    // Max 3-4 cards per slide so each one fits on a phone
+    [['The specialists', named.slice(4, 7), 'bg-sig2'], ['The deep cuts', named.slice(7, 10), 'bg-sig3']].forEach(([title, group, cls], gi, arr) => {
+      const last = gi === arr.length - 1 || !arr[gi + 1][1].length;
+      if (!group.length) return;
+      slides.push({ cls, dur: 10000, html: `
+    <div class="stack" style="width:100%">
+      <p class="kicker rise">Signature moves</p>
+      <p class="h rise d1">${title}</p>
+      <div class="makers">${group.map(card).join('')}</div>
+      ${last && cameos.length ? `<p class="cameos rise d5"><b>Cameos:</b> ${cameos.map(([who, es]) => `${esc(who)} ${es.map(e => img(e)).join('')}`).join(' · ')}</p>` : ''}
+    </div>` });
+    });
+
+    // ---------- Monthly MVPs ----------
+    const wins = new Map(); S.monthMVP.forEach(m => m && wins.set(m.who, (wins.get(m.who) || 0) + 1));
+    const [champ, champN] = [...wins].sort((a, b) => b[1] - a[1])[0];
+    slides.push({ cls: 'bg-mvp', html: `
+    <div class="stack" style="width:100%">
+      <p class="kicker rise">Monthly MVPs</p>
+      <p class="h rise d1">${esc(first(champ))} won ${champN} of ${S.lastMonth + 1} months</p>
+      <div class="mvp">${S.monthMVP.slice(0, S.lastMonth + 1).map((m, i) => `
+        <div class="mo rise ${m && m.who === champ ? 'champ' : ''}" style="animation-delay:${.5 + i * .12}s">
+          <small>${MONTHS[i]}</small>
+          ${m ? `${img(m.star)}<b>${esc(first(m.who))}</b><span>${m.n} of ${m.total}</span>` : '<b>—</b>'}
+        </div>`).join('')}
+      </div>
+    </div>` });
+  }
 
   if (S.squads.length) slides.push({ cls: 'bg-squads', html: `
     <div class="stack" style="width:100%">
@@ -170,6 +310,30 @@ function buildSlides(S) {
       <div class="wall">${shuffle(S.animated).slice(0, 40).map((e, i) => img(e).replace('<img ', `<img style="animation-delay:${(1 + i * .05).toFixed(2)}s" `)).join('')}</div>
     </div>` });
 
+  // ---------- Superlatives ----------
+  if (S.people.length) {
+    const aw = [];
+    const sameOwl = S.early.by && S.early.by === S.late.by;
+    aw.push({ e: S.early, t: 'Early Bird', who: S.early.by, d: `${emo(S.early.name)} at ${fmtTime(S.early.added)}` });
+    aw.push({ e: S.late, t: 'Night Owl', who: S.late.by, d: `${emo(S.late.name)} at ${fmtTime(S.late.added)} on a ${DAYS[weekday(S.late.added)]}` });
+    aw.push({ e: S.binge.es[0], t: 'Biggest Binge', who: S.binge.who, d: `${S.binge.n} emoji on ${fmtDate(S.binge.d)}` });
+    if (S.mover) aw.push({ e: S.mover.es.find(e => e.animated), t: 'Most Animated', who: S.mover.who, d: `${S.mover.p}% of their emoji move` });
+    if (S.stills) aw.push({ e: S.stills.es[0], t: 'GIF-Free Zone', who: S.stills.who, d: `${S.stills.es.length} emoji, not one of them moves` });
+    if (S.catFan.es.length) aw.push({ e: S.catFan.es[0], t: 'Cat Ambassador', who: S.catFan.who, d: `${S.catFan.es.length} cats this year` });
+    slides.push({ cls: 'bg-awards', dur: 10000, html: `
+    <div class="stack" style="width:100%">
+      <p class="kicker rise">The superlatives</p>
+      <p class="h rise d1">${sameOwl ? `${esc(first(S.early.by))}, do you sleep?` : 'And the awards go to'}</p>
+      <div class="awards">${aw.map((a, i) => `
+        <div class="award rise" style="animation-delay:${.6 + i * .2}s">
+          ${img(a.e)}
+          <div><small>${esc(a.t)}</small><b>${esc(a.who || 'Unknown')}</b><span>${a.d}</span></div>
+        </div>`).join('')}
+      </div>
+      <p class="sub rise d5">${S.weekend.length} emoji were added on a weekend all year. Plank respects the weekend. Mostly.</p>
+    </div>` });
+  }
+
   slides.push({ cls: 'bg-name', html: `
     <div class="stack">
       <p class="kicker rise">Longest name award</p>
@@ -196,6 +360,11 @@ function buildSlides(S) {
         <i class="pin" aria-hidden="true"></i>
       </div>
       <p class="sub rise d4"><b>${tier.label} culture.</b> ${tier.note} And that's only counting 2026.</p>
+      <p class="formula small rise d5">
+        <span><i>P</i> = </span><span class="frac"><span>${S.people.length} <small>uploaders</small></span><span>${HEADCOUNT} <small>Plankers</small></span></span>
+        <span> = <b>${S.participation}%</b></span>
+      </p>
+      <p class="sub rise d5">${S.participation >= 20 ? 'Participation above 20%: a healthy gene pool.' : 'Participation under 20%: culture rests on a few brave souls.'}</p>
       <p class="cite rise d5">Method: Liam Galvin, <a href="${CULTURE_SRC}" target="_blank" rel="noopener">“Company Culture = Slack Emoji ÷ √Headcount”</a> (Nov 2026). No values posters were harmed.</p>
     </div>` });
   }
@@ -216,7 +385,7 @@ function buildSlides(S) {
       <p class="sub rise d2" style="margin-inline:auto">Hover or tap any emoji. Click to copy its name.</p>
     </div>
     <div class="grid">${S.list.map((e, i) =>
-      `<button type="button" data-name="${esc(e.name)}" data-added="${esc(e.added)}" style="animation-delay:${(0.8 + i * Math.min(.012, 3 / S.list.length)).toFixed(3)}s">${img(e)}</button>`).join('')}</div>
+      `<button type="button" data-name="${esc(e.name)}" data-added="${esc(e.added)}"${e.by ? ` data-by="${esc(e.by)}"` : ''} style="animation-delay:${(0.8 + i * Math.min(.012, 3 / S.list.length)).toFixed(3)}s">${img(e)}</button>`).join('')}</div>
     <button class="replay" type="button" data-replay>↺ Watch again</button>` });
 
   return slides;
@@ -279,7 +448,8 @@ async function main() {
     void bars[n].offsetWidth;
     bars[n].className = slides[n].final ? 'done' : 'active';
     app.classList.toggle('final', !!slides[n].final);
-    schedule(DUR);
+    bars[n].style.setProperty('--dur', `${(slides[n].dur || DUR) / 1000}s`);
+    schedule(slides[n].dur || DUR);
   }
 
   function togglePause(force) {
@@ -308,7 +478,7 @@ async function main() {
     tipHost = host;
     if (!host) return tip.classList.remove('on');
     const r = host.getBoundingClientRect();
-    tip.innerHTML = `:${esc(host.dataset.name)}:<small>added ${fmtDate(host.dataset.added)}</small>`;
+    tip.innerHTML = `:${esc(host.dataset.name)}:<small>added ${fmtDate(host.dataset.added)}${host.dataset.by ? ` by ${esc(host.dataset.by)}` : ''}</small>`;
     tip.style.left = `${Math.min(innerWidth - 90, Math.max(90, r.left + r.width / 2))}px`;
     tip.style.top = `${r.top}px`;
     tip.classList.add('on');
