@@ -46,9 +46,9 @@ const MAKERS = {
   'Steve Bissonnette':  { title: 'People & Pets Dept.', pick: e => !!e.pet || /^(sam|ian|gabby|neha)$/.test(e.name),
     note: (es) => `The office dogs, the office cats, a few colleagues and every Slackbot face. GIFs: ${es.filter(e => e.animated).length}.` },
   'Jason Koskie':       { title: 'Seasonal Hire', pick: e => /zombie|slackbot|frankenstein|bubble|ghost|mummy|vampire/.test(e.name),
-    note: (es) => { const [d, n] = topDay(es); return `${n} of his ${es.length} landed on ${fmtDate(d)}. Happy Halloween.`; } },
+    note: (es) => { const [d, n] = topDay(es); return `${n} of their ${es.length} landed on ${fmtDate(d)}. Happy Halloween.`; } },
   'Jose Oaxaca':        { title: 'Minister of Silly Walks', pick: e => e.animated,
-    note: (es) => `${pct(es.filter(e => e.animated).length, es.length)}% of his emoji move. Several of them are just walking.` },
+    note: (es) => `${pct(es.filter(e => e.animated).length, es.length)}% of their emoji move. Several of them are just walking.` },
   'Christina Garofalo': { title: 'The Bookends', pick: () => true,
     note: (es, H, S) => S.first.by === 'Christina Garofalo'
       ? `Uploaded the first emoji of 2026, :${S.first.name}:${S.latest.by === 'Christina Garofalo' ? `, and the newest, :${S.latest.name}:` : ''}.`
